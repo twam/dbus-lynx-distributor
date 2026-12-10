@@ -70,9 +70,9 @@ Adafruit offers a [FT232H Breakout](https://www.adafruit.com/product/2264), whic
 
 ## Software
 
-To be able to use I²C with the FT232H chip its MPSSE mode must be used. There are plenty of options to use this mode (FTDI's official drivers, libftdi, pyftdi), but all of them required custom drivers, ... to be compiled/installed on Venus OS which are not premade available.
+To be able to use I²C with the FT232H chip its MPSSE mode must be used. Options like FTDI's official drivers or libftdi require native drivers to be compiled/installed on Venus OS, which are not available there.
 
-Therefore I re-implemented the the required drivers parts in Python just using `https://github.com/pyusb/pyusb` which is available on Venus OS via `pip`.
+Therefore the plugin uses [pyftdi](https://github.com/eblot/pyftdi), a pure Python implementation of the FTDI MPSSE protocol on top of [pyusb](https://github.com/pyusb/pyusb). Both are installed via `pip` by `install.sh`.
 
 ### Installation
 
@@ -80,8 +80,24 @@ Download into `/data/dbus-lynx-distributor` on your Venus device (e.g. Cerbo GX)
 
 If you clone the git repository, don't forget to also clone the submodules. Either by a recursive clone (`git clone --recursive …`) or an explicit submodule update (`git submodule update --init`).
 
-You might also need to install the `python3-modules` package by `mount -o remount,rw / && opkg install python3-modules && mount -o remount,ro /`.
+`install.sh`
+
+- installs `pip` (via `opkg`) and the Python modules `pyusb` and `pyftdi` (via `pip`) if they are missing,
+- registers the service with Venus OS' service manager (daemontools) and
+- adds itself to `/data/rc.local`.
+
+As firmware updates replace the root file system, they remove `pip` and the Python modules again. Thanks to the entry in `/data/rc.local`, `install.sh` runs on every boot and reinstalls them. This requires an internet connection during boot. Until the modules are available, the service retries every 60 s.
+
+If installing the Python modules fails due to missing Python standard modules (e.g. on older Venus OS versions), install the `python3-modules` package by `mount -o remount,rw / && opkg install python3-modules && mount -o remount,ro /`.
+
+To restart the service run `restart.sh`. To remove it run `uninstall.sh`, which stops the service and removes the `/data/rc.local` entry. The files in `/data/dbus-lynx-distributor` are kept.
+
+Logs are written to `/var/log/dbus-lynx-distributor/current`. To view them with readable timestamps run `tai64nlocal < /var/log/dbus-lynx-distributor/current`.
 
 ### Configuration
 
-Rename `config.sample.ini` and change to needs.
+Copy `config.sample.ini` to `config.ini` and adjust it to your needs. Each adapter is configured in a `[ftdi:<serial number>]` section, where `<serial number>` is the serial number of the USB adapter. It is logged when the device is found.
+
+The `vid` and `pid` options in the `[general]` section set the USB vendor ID and product ID of the adapters to scan for. They default to `0x0403` and `0xD4F8`.
+
+If no adapter is connected, the service keeps running and rescans every 10 seconds. If communication with an adapter fails (e.g. because it was unplugged), the service restarts and waits for it to reappear.
