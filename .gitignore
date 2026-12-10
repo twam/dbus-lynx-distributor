@@ -2,3 +2,6 @@
 ._*.py
 __pycache__
 config.ini
+
+# daemontools runtime state
+supervise/
