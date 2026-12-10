@@ -93,16 +93,22 @@ class Application:
                     service_name=service_name,
                     device_instance=device_instance,
                     ftdi=ftdi,
-                    config=self._config
+                    config=self._config,
+                    on_error=self._fail,
                     ))
         except Exception:
-            # Exceptions in GLib callbacks don't terminate the process, so quit
-            # explicitly to let daemontools restart the service.
             logging.exception("Failed to set up devices.")
-            self._exit_code = 1
-            self._mainloop.quit()
+            self._fail()
 
         return False
+
+    def _fail(self):
+        """ Terminates the application with a non-zero exit code.
+
+        Exceptions in GLib callbacks don't terminate the process, so quit the
+        main loop explicitly to let daemontools restart the service. """
+        self._exit_code = 1
+        self._mainloop.quit()
 
 if __name__ == "__main__":
     Application().run()

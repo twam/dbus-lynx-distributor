@@ -3,7 +3,7 @@ from vedbus import VeDbusService
 from dbus import SystemBus
 from dataclasses import dataclass
 from typing import Callable, Optional, Union, Type
-from usb.core import USBError
+import logging
 
 
 @dataclass
@@ -25,6 +25,7 @@ class DbusLynxDistributorService:
         device_instance,
         ftdi,
         config,
+        on_error: Callable[[], None],
         product_name = 'Lynx Distributor',
         custom_name = 'Lynx Distributor',
         connection='USB<->I2C',
@@ -32,6 +33,7 @@ class DbusLynxDistributorService:
 
         self._ftdi = ftdi
         self._config = config
+        self._on_error = on_error
 
         self._dbusservice = VeDbusService(servicename=service_name, bus=SystemBus(private=True), register=False)
 
@@ -118,8 +120,12 @@ class DbusLynxDistributorService:
                                     self._dbusservice[f'/Distributor/{distributor}/Fuse/{fuse_index}/Status'] = 2
                                     self._dbusservice[f'/Distributor/{distributor}/Fuse/{fuse_index}/Alarms/Blown'] = 0
 
-        except USBError:
-            print("USB communication failed")
+        except Exception:
+            # Typically the adapter has been unplugged. Stop polling and let
+            # the application decide how to recover (it exits, so daemontools
+            # restarts the service, which then waits for the adapter again).
+            logging.exception(f"Communication with device {self._ftdi.serial_number} failed.")
+            self._on_error()
             return False
 
         return True
