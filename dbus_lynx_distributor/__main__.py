@@ -2,6 +2,7 @@
 
 from gi.repository import GLib
 import logging
+import sys
 from configparser import ConfigParser
 from argparse import ArgumentParser
 import _thread
@@ -13,6 +14,8 @@ from .ftdi import Ftdi
 from .dbus_lynx_distributor_service import DbusLynxDistributorService
 
 class Application:
+    SCAN_INTERVAL = 10  # seconds between scans while no device has been found
+
     def _parse_args(self):
         from . import __version__
 
@@ -49,30 +52,57 @@ class Application:
         from dbus.mainloop.glib import DBusGMainLoop
         DBusGMainLoop(set_as_default=True)
 
-        vid = int(self._config.get(section='general', option='vid', fallback='0x0403'), 0)
-        pid = int(self._config.get(section='general', option='pid', fallback='0xD4F8'), 0)
+        self._vid = int(self._config.get(section='general', option='vid', fallback='0x0403'), 0)
+        self._pid = int(self._config.get(section='general', option='pid', fallback='0xD4F8'), 0)
 
-        ftdis = Ftdi.scan(vid=vid, pid=pid)
+        self._services = []
+        self._no_devices_logged = False
+        self._exit_code = 0
+        self._mainloop = GLib.MainLoop()
 
-        if len(ftdis) == 0:
-            logging.warning("No devices found.")
-            return
+        # Scan for devices until at least one is found instead of exiting, as
+        # exiting just makes daemontools restart the service over and over.
+        if self._scan():
+            GLib.timeout_add_seconds(self.SCAN_INTERVAL, self._scan)
 
-        for ftdi in ftdis:
-            logging.info(f"Device with serial number {ftdi.serial_number} found.")
+        if self._exit_code == 0:
+            self._mainloop.run()
 
-            service, device_instance = self._get_class_and_vrm_instance(serial_number=ftdi.serial_number, service='battery')
-            service_name = f'com.victronenergy.{service}.dbus_lynx_distributor_{ftdi.serial_number}'
+        sys.exit(self._exit_code)
 
-            DbusLynxDistributorService(
-                service_name=service_name,
-                device_instance=device_instance,
-                ftdi=ftdi,
-                config=self._config
-                )
+    def _scan(self):
+        """ Scans for devices and creates a DBus service for each one found.
 
-        mainloop = GLib.MainLoop()
-        mainloop.run()
+        Returns True (keep scanning) as long as no device has been found. """
+        try:
+            ftdis = Ftdi.scan(vid=self._vid, pid=self._pid)
+
+            if len(ftdis) == 0:
+                if not self._no_devices_logged:
+                    logging.warning(f"No devices with VID 0x{self._vid:04x} / PID 0x{self._pid:04x} found, rescanning every {self.SCAN_INTERVAL} s.")
+                    self._no_devices_logged = True
+                return True
+
+            for ftdi in ftdis:
+                logging.info(f"Device with serial number {ftdi.serial_number} found.")
+
+                service, device_instance = self._get_class_and_vrm_instance(serial_number=ftdi.serial_number, service='battery')
+                service_name = f'com.victronenergy.{service}.dbus_lynx_distributor_{ftdi.serial_number}'
+
+                self._services.append(DbusLynxDistributorService(
+                    service_name=service_name,
+                    device_instance=device_instance,
+                    ftdi=ftdi,
+                    config=self._config
+                    ))
+        except Exception:
+            # Exceptions in GLib callbacks don't terminate the process, so quit
+            # explicitly to let daemontools restart the service.
+            logging.exception("Failed to set up devices.")
+            self._exit_code = 1
+            self._mainloop.quit()
+
+        return False
 
 if __name__ == "__main__":
     Application().run()
