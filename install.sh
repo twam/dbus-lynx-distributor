@@ -58,7 +58,7 @@ filename=/data/rc.local
 if [ ! -f $filename ]
 then
     touch $filename
-    chmod 777 $filename
+    chmod 755 $filename
     echo "#!/bin/bash" >> $filename
     echo >> $filename
 fi
