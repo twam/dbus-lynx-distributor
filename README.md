@@ -89,7 +89,7 @@ As firmware updates replace the root file system, they remove `pip` and the Pyth
 
 If installing the Python modules fails due to missing Python standard modules (e.g. on older Venus OS versions), install the `python3-modules` package by `mount -o remount,rw / && opkg install python3-modules && mount -o remount,ro /`.
 
-To restart the service run `restart.sh`. To remove it run `uninstall.sh`, which stops the service and removes the `/data/rc.local` entry. The files in `/data/dbus-lynx-distributor` are kept.
+To restart the service run `restart.sh`. **Note:** after a restart of the service (also by `restart.sh` or `svc -t`), the Lynx Distributors may no longer answer on the I²C bus until the GX device is rebooted, so prefer rebooting the GX device. To remove the service run `uninstall.sh`, which stops the service and removes the `/data/rc.local` entry. The files in `/data/dbus-lynx-distributor` are kept.
 
 Logs are written to `/var/log/dbus-lynx-distributor/current`. To view them with readable timestamps run `tai64nlocal < /var/log/dbus-lynx-distributor/current`.
 
@@ -99,4 +99,4 @@ Copy `config.sample.ini` to `config.ini` and adjust it to your needs. Each adapt
 
 The `vid` and `pid` options in the `[general]` section set the USB vendor ID and product ID of the adapters to scan for. They default to `0x0403` and `0xD4F8`.
 
-If no adapter is connected, the service keeps running and rescans every 10 seconds. If communication with an adapter fails (e.g. because it was unplugged), the service restarts and waits for it to reappear.
+If no adapter is connected, the service keeps running and rescans every 10 seconds. If the USB communication with an adapter fails (e.g. because it was unplugged), the service restarts and waits for it to reappear. Other errors while polling are logged and polling continues, as a restart can leave the distributors unresponsive (see above). A distributor that acknowledges its address but returns no status is reported as "connection lost" for that poll.
