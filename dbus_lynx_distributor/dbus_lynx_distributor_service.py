@@ -88,13 +88,17 @@ class DbusLynxDistributorService:
                 address = 0x08 + lynx
 
                 available = self._ftdi.send_addr_and_check_ack(address)
+                # A distributor can acknowledge its address but still return no status byte, e.g. after a glitch on
+                # the bus. Treat that like no answer for this poll: raising here restarts the service, and after a
+                # restart the distributors stay unresponsive until the Cerbo GX is rebooted.
+                state = self._ftdi.read_byte_and_send_nak(address) if available else None
+                if available and state is None:
+                    logging.warning(f"Distributor {distributor} acknowledged its address but returned no status.")
 
-                if not available:
+                if state is None:
                     self._dbusservice[f'/Distributor/{distributor}/Status'] = 3 if self._config_getboolean(f'distributor{distributor}Installed', False) else 0
                     self._dbusservice[f'/Distributor/{distributor}/Alarms/ConnectionLost'] = 2 if self._config_getboolean(f'distributor{distributor}Installed', False) else 0
                 else:
-                    state = self._ftdi.read_byte_and_send_nak(address)
-
                     no_bus_power = (state & 0b00000010)
 
                     self._dbusservice[f'/Distributor/{distributor}/Status'] = 2 if no_bus_power else 1
