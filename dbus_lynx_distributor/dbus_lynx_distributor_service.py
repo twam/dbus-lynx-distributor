@@ -4,6 +4,8 @@ from dbus import SystemBus
 from dataclasses import dataclass
 from typing import Callable, Optional, Union, Type
 import logging
+from usb.core import USBError
+from pyftdi.ftdi import FtdiError
 
 
 @dataclass
@@ -34,6 +36,7 @@ class DbusLynxDistributorService:
         self._ftdi = ftdi
         self._config = config
         self._on_error = on_error
+        self._update_failed = False
 
         self._dbusservice = VeDbusService(servicename=service_name, bus=SystemBus(private=True), register=False)
 
@@ -124,12 +127,23 @@ class DbusLynxDistributorService:
                                     self._dbusservice[f'/Distributor/{distributor}/Fuse/{fuse_index}/Status'] = 2
                                     self._dbusservice[f'/Distributor/{distributor}/Fuse/{fuse_index}/Alarms/Blown'] = 0
 
-        except Exception:
-            # Typically the adapter has been unplugged. Stop polling and let
-            # the application decide how to recover (it exits, so daemontools
+        except (USBError, FtdiError):
+            # The adapter has been unplugged. Stop polling and let the
+            # application decide how to recover (it exits, so daemontools
             # restarts the service, which then waits for the adapter again).
             logging.exception(f"Communication with device {self._ftdi.serial_number} failed.")
             self._on_error()
             return False
+        except Exception:
+            # Anything else keeps polling: a restart of the service leaves the
+            # distributors unresponsive until the Cerbo GX is rebooted. Log
+            # only the first failure of a series.
+            if not self._update_failed:
+                logging.exception(f"Updating device {self._ftdi.serial_number} failed, retrying on every poll.")
+            self._update_failed = True
+            return True
 
+        if self._update_failed:
+            logging.info(f"Updating device {self._ftdi.serial_number} works again.")
+        self._update_failed = False
         return True
