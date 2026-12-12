@@ -37,6 +37,10 @@ class DbusLynxDistributorService:
         self._config = config
         self._on_error = on_error
         self._update_failed = False
+        # Consecutive polls without an answer per distributor. A single missed poll is usually a glitch on the bus,
+        # so "connection lost" is only reported after this many polls in a row.
+        self._failed_polls = {distributor: 0 for distributor in 'ABCD'}
+        self._connection_lost_polls = max(1, self._config.getint(f'ftdi:{self._ftdi.serial_number}', 'connection_lost_polls', fallback=3))
 
         self._dbusservice = VeDbusService(servicename=service_name, bus=SystemBus(private=True), register=False)
 
@@ -98,10 +102,22 @@ class DbusLynxDistributorService:
                 if available and state is None:
                     logging.warning(f"Distributor {distributor} acknowledged its address but returned no status.")
 
+                installed = self._config_getboolean(f'distributor{distributor}Installed', False)
+
                 if state is None:
-                    self._dbusservice[f'/Distributor/{distributor}/Status'] = 3 if self._config_getboolean(f'distributor{distributor}Installed', False) else 0
-                    self._dbusservice[f'/Distributor/{distributor}/Alarms/ConnectionLost'] = 2 if self._config_getboolean(f'distributor{distributor}Installed', False) else 0
+                    self._failed_polls[distributor] += 1
+                    # Keep the last state until the distributor missed enough polls in a row. Without a previous state
+                    # (e.g. right after the start) report it at once.
+                    if self._failed_polls[distributor] < self._connection_lost_polls and self._dbusservice[f'/Distributor/{distributor}/Status'] is not None:
+                        continue
+                    if installed and self._failed_polls[distributor] == self._connection_lost_polls:
+                        logging.warning(f"Distributor {distributor} didn't answer {self._connection_lost_polls} polls in a row, reporting connection lost.")
+                    self._dbusservice[f'/Distributor/{distributor}/Status'] = 3 if installed else 0
+                    self._dbusservice[f'/Distributor/{distributor}/Alarms/ConnectionLost'] = 2 if installed else 0
                 else:
+                    if installed and self._failed_polls[distributor] >= self._connection_lost_polls:
+                        logging.info(f"Distributor {distributor} answers again.")
+                    self._failed_polls[distributor] = 0
                     no_bus_power = (state & 0b00000010)
 
                     self._dbusservice[f'/Distributor/{distributor}/Status'] = 2 if no_bus_power else 1
