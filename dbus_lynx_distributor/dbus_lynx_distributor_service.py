@@ -74,7 +74,7 @@ class DbusLynxDistributorService:
                 self._dbusservice.add_path(f'/Distributor/{distributor}/Fuse/{fuse_index}/Alarms/Blown', None)  # <= 0=Ok, 2=Alarm
 
         self._dbusservice.register()
-        self._ftdi.init_i2c()
+        self._ftdi.init_i2c(frequency=self._config.getfloat(f'ftdi:{self._ftdi.serial_number}', 'i2c_frequency', fallback=None))
 
         self._update()
         GLib.timeout_add(2000, self._update)

@@ -99,4 +99,6 @@ Copy `config.sample.ini` to `config.ini` and adjust it to your needs. Each adapt
 
 The `vid` and `pid` options in the `[general]` section set the USB vendor ID and product ID of the adapters to scan for. They default to `0x0403` and `0xD4F8`.
 
+The I²C bus clock is set per adapter with `i2c_frequency` (in Hz, default 100 kHz). A lower clock can help if the log shows distributors that acknowledge their address but return no status, or answers from distributors that don't exist.
+
 If no adapter is connected, the service keeps running and rescans every 10 seconds. If the USB communication with an adapter fails (e.g. because it was unplugged), the service restarts and waits for it to reappear. Other errors while polling are logged and polling continues, as a restart can leave the distributors unresponsive (see above). A distributor that doesn't answer, or acknowledges its address but returns no status, keeps its last state until it missed `connection_lost_polls` polls in a row (default 3, polled every 2 s). Only then it is reported as "connection lost", so single glitches on the I²C bus don't raise an alarm.

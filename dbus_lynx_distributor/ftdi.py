@@ -27,11 +27,14 @@ class Ftdi:
     def pid(self):
         return f'0x{self._dev.idProduct:04x}'
         
-    def init_i2c(self):
+    def init_i2c(self, frequency: float = None):
+        """ Opens the adapter as I2C controller. frequency is the bus clock in Hz, pyftdi's default (100 kHz) if None. """
         i2c = I2cController()
         i2c.set_retry_count(1)
+        kwargs = {} if frequency is None else {'frequency': frequency}
         #Address format: ('ftdi://ftdi:pid:serial/1')
-        i2c.configure(f'ftdi://ftdi:{self.pid}:{self.serial_number}/1')
+        i2c.configure(f'ftdi://ftdi:{self.pid}:{self.serial_number}/1', **kwargs)
+        logging.info(f"I2C bus of device {self.serial_number} runs at {i2c.frequency / 1000:g} kHz.")
         self.i2c = i2c
        
     def read_byte_and_send_nak(self, address: int):
